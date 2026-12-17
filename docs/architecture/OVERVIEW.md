@@ -12,11 +12,13 @@ flowchart TB
     end
     subgraph LOCAL["02 — Local Processing Environment"]
         IN["Incoming Directory"]
-        BR["Bronze - Original Excel Archive"]
+        ARCH["Original Excel Archive"]
         BACKUP["Secure Off-site Backup"]
         SCH["Windows Task Scheduler"]
         subgraph ETL["Python ETL Engine"]
             E["Extract - Pandas / openpyxl"]
+            LOADB["Transactional Bronze Load"]
+            READ["Read Bronze Records"]
             P["Data Profiling"]
             T["Clean and Normalize"]
             V["Schema and Business Validation"]
@@ -25,17 +27,19 @@ flowchart TB
             L["Transactional Load"]
         end
         Q["Quarantine"]
-        IN --> BR
-        BR --> BACKUP
-        BR --> E
+        IN --> ARCH
+        ARCH --> BACKUP
+        ARCH --> E
         SCH -.-> E
-        E --> P --> T --> V --> S --> R
+        E --> LOADB
+        READ --> P --> T --> V --> S --> R
         V -->|Invalid| Q
         R -->|Failed| Q
         R -->|Passed| L
     end
     subgraph CLOUD["03 — Supabase PostgreSQL"]
         AUDIT["Audit Logs and Data Lineage"]
+        BR[("Bronze - Raw Records")]
         subgraph SILVER["Silver - Validated Data"]
             SALES["Sales and Purchases"]
             MASTER["Customer and Product Master"]
@@ -64,6 +68,9 @@ flowchart TB
     end
     EX --> IN
     EXT -.-> IN
+    LOADB -->|Bulk insert over TLS| BR
+    LOADB -.->|Atomic import status update| AUDIT
+    BR -->|Read over TLS| READ
     L -->|TLS - Encrypted Connection| SILVER
     E -.-> AUDIT
     Q -.-> AUDIT
@@ -89,8 +96,9 @@ flowchart TB
 ## Architecture principles
 
 - ProfitMaker remains the operational source of truth; no write-back.
-- Bronze retains original files, checksums and secure off-site backups.
-- Local Python performs extraction, transformation and validation. Stage and reconcile each import before atomic publication to Silver.
+- Archive original Excel files locally and keep secure off-site backups. Use SHA-256 checksums in the Supabase import audit table to detect duplicate imports.
+- Local Python extracts raw records into Bronze tables in Supabase PostgreSQL. Commit the raw records and the import success status in one transaction.
+- Local Python reads Bronze records for transformation and validation. Stage and reconcile each import before atomic publication to Silver.
 - Use stable source identifiers, idempotent loading, exact decimal arithmetic and documented inventory valuation.
 - Gold uses SQL views initially; publish consistent metrics only from validated data.
 - Metabase uses a restricted read-only database role and must be hosted separately for remote access.
