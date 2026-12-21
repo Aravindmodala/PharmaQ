@@ -52,6 +52,81 @@ uv run --locked pytest -q
 - For documentation-only changes, verify links, paths, examples and the diff.
   Report checks actually run, failures and anything skipped with the reason.
 
+## Software engineering principles
+
+Use ports and adapters (hexagonal architecture). Choose the simplest design
+that satisfies the issue and keeps business rules independently testable.
+
+### Apply SOLID at real boundaries
+
+- **Single responsibility** — give each module one reason to change. Separate
+  folder scanning, report interpretation and persistence.
+- **Open/closed** — support a new vendor layout through a definition or adapter.
+  Add a policy for genuinely new semantics without editing the shared runner.
+- **Liskov substitution** — every implementation of a port must honor its
+  documented results, ordering, errors and side effects. Run the same contract
+  tests against fakes and real adapters, including failure and retry cases.
+- **Interface segregation** — expose only the operations a caller needs.
+  A read-only report consumer should never need a write or delete method.
+- **Dependency inversion** — define ports in the application layer. Inject
+  implementations at bootstrap so use cases never construct external clients.
+
+### Clean code and complexity
+
+- **KISS** — use descriptive names, explicit units and short, focused functions.
+  Use guard clauses for invalid inputs. When branches nest deeply, extract
+  named decisions and cover each outcome with tests.
+- **DRY** — keep each business rule in one place. Share code when the underlying
+  rule changes for the same reason. Similar-looking vendor rules can differ.
+- **YAGNI** — avoid speculative features, generic base classes and unused layers.
+  Prefer existing tools and the standard library. Justify new dependencies
+  against a concrete requirement and include their maintenance cost.
+- Prefer composition over inheritance. Use immutable value objects for stable
+  concepts such as source IDs and file fingerprints. Make state changes explicit.
+- Replace magic numbers with named constants for invariants and validated
+  configuration for deployment choices. Avoid hardcoded paths and credentials.
+
+### Choose patterns by responsibility
+
+- **Adapter** — translate filesystem, spreadsheet or database behavior into a
+  port contract. **Dependency injection** keeps those choices outside use cases.
+- **Factory** — when configuration selects among implementations, resolve
+  allowed names at bootstrap. Construct a single known implementation directly.
+- **Strategy** — inject a function or policy object for interchangeable rules
+  such as record identity or rounding. Keep the runner independent of the choice.
+- **Repository** — expose domain operations such as claiming a file or looking
+  up a checkpoint. Keep SQL and ORM sessions inside the persistence adapter.
+- **Unit of Work** — let the use case define the atomic boundary through a port.
+  Repositories participating in that operation share one transaction and
+  never commit independently.
+
+### Production behavior
+
+- Stream large files, process bounded batches and avoid loading entire workbooks
+  into memory when only a sample is needed. Measure peak memory and elapsed
+  time with representative synthetic data for performance-sensitive changes.
+- Start sequentially. Bound workers, queued jobs and database connections when
+  adding concurrency. Set timeouts on external calls and pool acquisition.
+- Use context managers for streams, temporary files, sessions and transactions.
+  Return connections to the pool on success, error and cancellation. Clean up
+  only resources owned by this attempt.
+- Catch specific exceptions at boundaries, preserve the cause and expose a
+  sanitized error code. Test failure paths and record durations and counts.
+- Preserve existing CLI flags, configuration and stored data contracts. For
+  incompatible changes, document the migration and recovery path and test
+  with a prior-version fixture.
+
+### Agent guardrails
+
+- Keep unrelated working code intact. Never silence exceptions, weaken
+  assertions, skip failing tests or disable checks just to obtain a passing run.
+- Verify business assumptions against the issue and approved examples. If a
+  missing rule affects totals, identity or data loss, flag it and defer that
+  decision. Continue independent work with clearly labeled synthetic fixtures.
+- Before declaring completion, review the diff against each acceptance criterion.
+  Check for needless complexity, resource leaks, exposed data and missing tests.
+  Fix regressions and state any remaining uncertainty.
+
 ## Keep dependencies pointing inward
 
 Paths below are relative to `src/pharmaq/` unless otherwise indicated.
@@ -68,8 +143,7 @@ Paths below are relative to `src/pharmaq/` unless otherwise indicated.
 - Imports must not read configuration, scan folders, establish connections or
   start jobs. Route scheduled and manual execution through the same use case.
 - Use typed Python, snake_case modules and functions, PascalCase classes and
-  `test_*.py` files. Prefer small functions. Introduce a port for a real external
-  boundary, with only the operations the use case needs.
+  `test_*.py` files.
 - Keep source paths, filters, batch limits and retry settings configurable.
   Validate settings before side effects. Keep credentials outside tracked TOML.
   A dry run must not claim, copy, archive, persist or send notifications.
