@@ -1,0 +1,41 @@
+# Python environments, caches and builds
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Credentials and machine-specific settings
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+/config/*.toml
+!/config/*.example.toml
+*.local.toml
+
+# Operational data and logs
+/data/
+/incoming/
+/exports/
+/staging/
+/archive/
+/archives/
+/quarantine/
+/logs/
+*.log
+*.xls
+*.xlsx
+*.xlsm
+*.csv
+!/tests/fixtures/**/*.xlsx
+!/tests/fixtures/**/*.csv
