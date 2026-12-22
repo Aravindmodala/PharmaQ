@@ -1,29 +1,39 @@
 import argparse
-import logging
 import sys
 from collections.abc import Sequence
 from typing import Never
 
-from pharmaq.application.errors import InvalidRequest, RunFailed
-from pharmaq.application.run import RunRequest, RunService
+from pharmaq.application.errors import (
+    DuplicateFile,
+    DuplicatePipeline,
+    InternalError,
+    InvalidRequest,
+    RunFailed,
+)
+from pharmaq.application.run import RunRequest, RunService, log_failure
 from pharmaq.bootstrap import build_run_service
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> Never:
         # argparse can echo private paths and unknown argument values.
-        raise InvalidRequest("Invalid arguments. See pharmaq run --help.")
+        raise InvalidRequest()
 
 
 def _execute(request: RunRequest, service: RunService | None) -> tuple[str, ...]:
     try:
-        return (service or build_run_service()).run(request)
-    except (InvalidRequest, RunFailed):
+        if service is None:
+            service = build_run_service()
+        return service.run(request)
+    except (InvalidRequest, RunFailed) as exc:
+        if service is None:
+            log_failure("bootstrap", exc, type(exc).code)
         raise
     except Exception as exc:
         # Only the CLI translates unexpected defects into a public error.
-        logging.getLogger(__name__).error("pipeline=sales reason=INTERNAL_ERROR")
-        raise RunFailed("Unexpected internal error.") from exc
+        if service is None:
+            log_failure("bootstrap", exc, InternalError.code)
+        raise InternalError() from exc
 
 
 def main(
@@ -46,17 +56,14 @@ def main(
         except SystemExit:
             return 0  # Help exits normally. _Parser.error handles invalid arguments.
         if len(args.pipeline) > 1:
-            raise InvalidRequest("Specify --pipeline only once.")
+            raise DuplicatePipeline()
         if len(args.file) > 1:
-            raise InvalidRequest("Specify --file only once.")
+            raise DuplicateFile()
         request = RunRequest(args.pipeline[0], args.file[0], args.dry_run)
         stages = _execute(request, service)
-    except InvalidRequest as exc:
-        print(exc, file=sys.stderr)
-        return 2
-    except RunFailed as exc:
-        print(exc, file=sys.stderr)
-        return 1
+    except (InvalidRequest, RunFailed) as exc:
+        print(type(exc).public_message, file=sys.stderr)
+        return 2 if isinstance(exc, InvalidRequest) else 1
 
     if not stages:
         print("Skipped sales: already completed")

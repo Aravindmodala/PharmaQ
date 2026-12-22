@@ -7,6 +7,8 @@ import pytest
 
 from pharmaq.application.errors import (
     AdapterUnavailableError,
+    InvalidRequest,
+    RunFailed,
     StageConfigurationError,
     StageExecutionError,
     StageTimeoutError,
@@ -19,6 +21,54 @@ REQUEST = RunRequest("sales", "synthetic.xlsx")
 PREVIEW = RunRequest("sales", REQUEST.source, True)
 ARGS = ["run", "--pipeline", "sales", "--file", REQUEST.source]
 ORDER = ("discover", "select-report", "import-raw")
+
+
+def test_cli_ignores_raw_exception_text_and_preserves_chain(store, capsys, caplog):
+    cause = PermissionError("private-path")
+    failure = RunFailed()
+    failure.args = ("private-token",)
+
+    def fail(ctx):
+        raise failure from cause
+
+    service = RunService(dict.fromkeys(ORDER, fail), store)
+    assert main(ARGS, service=service) == 1
+    assert failure.__cause__ is cause
+    assert capsys.readouterr().err.strip() == RunFailed.public_message
+    assert "private-" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "failure, status, code",
+    [
+        (InvalidRequest, 2, "INVALID_REQUEST"),
+        (RunFailed, 1, "RUN_FAILED"),
+        (StageExecutionError, 1, "IO_FAILURE"),
+        (TimeoutError, 1, "TIMEOUT"),
+        (TypeError, 1, "INTERNAL_ERROR"),
+    ],
+)
+def test_private_stage_payload_never_reaches_output(
+    store, capsys, caplog, failure, status, code
+):
+    secret = "postgresql://demo:private-token@db/test\nforged-event"
+
+    def fail(ctx):
+        raise failure(secret)
+
+    stages = {**dict.fromkeys(ORDER, write), "select-report": fail}
+    assert main(ARGS, service=RunService(stages, store)) == status
+    output = capsys.readouterr()
+    assert not output.out
+    assert "private-token" not in output.err + caplog.text
+    assert "forged-event" not in output.err + caplog.text
+    (record,) = caplog.records
+    assert record.pipeline == "sales"
+    assert record.stage == "select-report"
+    assert record.exception_type == failure.__name__
+    assert record.reason_code == code
+    assert record.exc_info is None
+    assert "private-token" not in repr(vars(record))
 
 
 class TestStore:

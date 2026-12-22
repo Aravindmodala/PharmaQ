@@ -7,6 +7,19 @@ from pharmaq.cli import main
 SALES = ["run", "--pipeline", "sales", "--file", "synthetic.xlsx"]
 
 
+def test_bootstrap_failure_is_sanitized(monkeypatch, capsys, caplog):
+    def fail():
+        raise RuntimeError("private-token")
+
+    monkeypatch.setattr("pharmaq.cli.build_run_service", fail)
+    assert main(SALES) == 1
+    assert "private-token" not in capsys.readouterr().err + caplog.text
+    (record,) = caplog.records
+    assert record.stage == "bootstrap"
+    assert record.exception_type == "RuntimeError"
+    assert record.reason_code == "INTERNAL_ERROR"
+
+
 @pytest.mark.parametrize("args", [["--help"], ["run", "--help"], [*SALES, "--dry-run"]])
 def test_help_and_preview_skip_all_stages(args, capsys):
     calls = []
