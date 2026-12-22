@@ -15,8 +15,7 @@ is the first integration. Keep the core usable with other vendors and layouts.
 - Read [the architecture overview](docs/architecture/OVERVIEW.md) for data flow
   and [the recovery design](docs/reliability.md) for failure handling. These
   describe target behavior. Verify what exists in the checkout before using it.
-- For [#19](https://github.com/Aravindmodala/PharmaQ/issues/19), establish
-  packages, document boundaries and test imports before wiring the CLI.
+- Follow the [package boundaries](docs/decisions/0001-package-boundaries.md).
   Create deeper packages when a feature needs them. Keep this guide current
   when a command or architectural convention changes.
 
@@ -34,13 +33,15 @@ uv run --locked ruff format --check .
 uv run --locked mypy src
 ```
 
-Run the closest relevant pytest test first, then the affected suites. Once the
-foundation packages and tests exist, use these checks from a clean checkout.
+Run the closest relevant pytest test first, then the affected suites. Use
+these checks from a clean checkout.
 
 ```sh
 uv run --locked python -c "import pharmaq.domain, pharmaq.application.ports, pharmaq.adapters"
 uv run --locked pytest tests/unit -q
 uv run --locked pytest -q
+uv run --locked pharmaq run --help
+uv run --locked pharmaq run --pipeline sales --file synthetic.xlsx --dry-run
 ```
 
 - Keep unit tests offline. Use fake ports, an injected clock, temporary folders
@@ -51,6 +52,28 @@ uv run --locked pytest -q
   A run that collected no tests is not a pass.
 - For documentation-only changes, verify links, paths, examples and the diff.
   Report checks actually run, failures and anything skipped with the reason.
+
+## Sales execution
+
+- Supply exactly one `--pipeline sales` and one `--file`. Exit codes are 0 for
+  help, preview, completion or an already committed version, 1 for failure
+  and 2 for invalid arguments. Bootstrap currently permits preview only.
+- Keep the exact stage names and order in `SALES_STAGES`. The runner snapshots
+  the supplied mapping. Preview validates its keys without claiming an input.
+- Live adapters require a `SalesUnitOfWork`. Resolve a stable business, source
+  and content version against verified input. Claim it atomically before work.
+  Yield None only for committed versions. Never treat a busy claim as success.
+- Pass file and report references through the per-run `RunContext`. Write only
+  through its transaction. No independent commits or irreversible external
+  effects. Commit completion with the writes and propagate errors after rollback.
+- Test each new persistence adapter for rollback, concurrent duplicate claims
+  and replay after a lost acknowledgement before enabling it in bootstrap.
+  The disposable SQLite fixture checks the runner contract only.
+- Define shared typed exceptions in `src/pharmaq/application/errors.py`.
+  Import them directly. Catch specific types and chain private causes with
+  `raise ... from exc`. Never classify failures by parsing message strings.
+- Preserve unexpected defects for callers. Keep CLI diagnostics limited to
+  approved stage names and safe reason codes. Never log raw exception text.
 
 ## Software engineering principles
 
