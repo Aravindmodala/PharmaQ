@@ -1,9 +1,11 @@
 import argparse
+import logging
 import sys
 from collections.abc import Sequence
 from typing import Never
 
-from pharmaq.application.run import InvalidRequest, RunFailed, RunRequest, RunService
+from pharmaq.application.errors import InvalidRequest, RunFailed
+from pharmaq.application.run import RunRequest, RunService
 from pharmaq.bootstrap import build_run_service
 
 
@@ -11,6 +13,17 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> Never:
         # argparse can echo private paths and unknown argument values.
         raise InvalidRequest("Invalid arguments. See pharmaq run --help.")
+
+
+def _execute(request: RunRequest, service: RunService | None) -> tuple[str, ...]:
+    try:
+        return (service or build_run_service()).run(request)
+    except (InvalidRequest, RunFailed):
+        raise
+    except Exception as exc:
+        # Only the CLI translates unexpected defects into a public error.
+        logging.getLogger(__name__).error("pipeline=sales reason=INTERNAL_ERROR")
+        raise RunFailed("Unexpected internal error.") from exc
 
 
 def main(
@@ -37,7 +50,7 @@ def main(
         if len(args.file) > 1:
             raise InvalidRequest("Specify --file only once.")
         request = RunRequest(args.pipeline[0], args.file[0], args.dry_run)
-        stages = (service or build_run_service()).run(request)
+        stages = _execute(request, service)
     except InvalidRequest as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -45,6 +58,9 @@ def main(
         print(exc, file=sys.stderr)
         return 1
 
+    if not stages:
+        print("Skipped sales: already completed")
+        return 0
     label = "Planned" if request.dry_run else "Completed"
     print(f"{label} {request.pipeline}: {' -> '.join(stages)}")
     return 0

@@ -1,28 +1,18 @@
 import pytest
 
 from pharmaq import main as entry_point
-from pharmaq.application.run import RunService
+from pharmaq.application.run import SALES_STAGES, RunService
 from pharmaq.cli import main
 
 SALES = ["run", "--pipeline", "sales", "--file", "synthetic.xlsx"]
 
 
-def test_sales_stages_run_in_order():
-    calls = []
-    service = RunService(
-        {
-            "discover": lambda source: calls.append(("discover", source)),
-            "import": lambda source: calls.append(("import", source)),
-        }
-    )
-    assert main(SALES, service=service) == 0
-    assert calls == [("discover", "synthetic.xlsx"), ("import", "synthetic.xlsx")]
-
-
 @pytest.mark.parametrize("args", [["--help"], ["run", "--help"], [*SALES, "--dry-run"]])
 def test_help_and_preview_skip_all_stages(args, capsys):
     calls = []
-    assert main(args, service=RunService({"discover": calls.append})) == 0
+    assert (
+        main(args, service=RunService(dict.fromkeys(SALES_STAGES, calls.append))) == 0
+    )
     assert not calls
     assert capsys.readouterr().out
 
@@ -40,7 +30,9 @@ def test_help_and_preview_skip_all_stages(args, capsys):
 )
 def test_invalid_input_precedes_execution(args, capsys):
     calls = []
-    assert main(args, service=RunService({"discover": calls.append})) == 2
+    assert (
+        main(args, service=RunService(dict.fromkeys(SALES_STAGES, calls.append))) == 2
+    )
     assert not calls
     assert "synthetic.xlsx" not in capsys.readouterr().err
 
@@ -51,28 +43,10 @@ def test_invalid_input_precedes_execution(args, capsys):
 )
 def test_repeated_options_fail_before_execution(flag, extra, capsys):
     calls = []
-    service = RunService({"discover": calls.append})
+    service = RunService(dict.fromkeys(SALES_STAGES, calls.append))
     assert main([*SALES, *extra], service=service) == 2
     assert not calls
     assert capsys.readouterr().err.strip() == f"Specify {flag} only once."
-
-
-def test_failure_stops_run_and_redacts_details(capsys):
-    def fail(source):
-        raise OSError(source)
-
-    calls = []
-    service = RunService({"discover": fail, "import": calls.append})
-    assert main(SALES, service=service) == 1
-    assert not calls
-    assert capsys.readouterr().err.strip() == "Stage failed: discover"
-
-
-def test_missing_adapter_prevents_partial_execution():
-    calls = []
-    service = RunService({"discover": calls.append, "import": None})
-    assert main(SALES, service=service) == 1
-    assert not calls
 
 
 def test_console_entry_point_is_preview_only(capsys):

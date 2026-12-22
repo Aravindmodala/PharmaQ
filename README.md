@@ -26,6 +26,12 @@ The preview lists planned stages without opening the file or connecting to a
 service. It does not verify file existence or workbook contents. Live execution
 returns an error until the import adapters are connected in #29.
 
+The sales plan always runs `discover`, `select-report`, then `import-raw`.
+Missing or extra stage names invalidate the plan. Live adapters must share
+one claimed transaction and pass results through a fresh run context.
+An already committed input is skipped successfully. See the
+[runner contract](AGENTS.md#sales-execution) for adapter requirements.
+
 Exit codes are 0 for help or success, 1 for execution failure and 2 for invalid
 arguments. The CLI omits input paths and underlying adapter errors from output.
 
